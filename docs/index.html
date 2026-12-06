@@ -669,7 +669,7 @@
     const cardDisplayNames = new Map();  // lowercaseKey -> original DB Name
     const splitCardMap = new Map();      // partNameLowercase -> fullLowercaseKey
     const normalizedMap = new Map();     // normalizedAlphaNumeric -> fullLowercaseKey
-    const basicLands = new Set(["Forest", "Island", "Mountain", "Plains", "Swamp"]);
+    const basicLands = new Set(["forest", "island", "mountain", "plains", "swamp"]);
     let currentResults = [];
 
     // Elements
@@ -845,15 +845,21 @@
     }
 
     function initBanlist() {
-        // 1. Priorität: Aktueller Scryfall-Cache im LocalStorage (falls vorhanden)
+        let expiredCache = null;
+
+        // 1. Priorität: Frischer Scryfall-Cache im LocalStorage (< 24h)
         try {
             const cachedRaw = localStorage.getItem(BANLIST_CACHE_KEY);
             if (cachedRaw) {
                 const cached = JSON.parse(cachedRaw);
                 if (cached && Array.isArray(cached.cards) && cached.cards.length > 0) {
-                    const updatedStr = cached.updatedAt ? new Date(cached.updatedAt).toLocaleString('de-DE') : '';
-                    applyBanlist(cached.cards, `Scryfall (Cache${updatedStr ? ', Stand: ' + updatedStr : ''})`);
-                    return;
+                    const isFresh = cached.updatedAt && (Date.now() - cached.updatedAt) < BANLIST_CACHE_TTL_MS;
+                    if (isFresh) {
+                        const updatedStr = new Date(cached.updatedAt).toLocaleString('de-DE');
+                        applyBanlist(cached.cards, `Scryfall (Cache, Stand: ${updatedStr})`);
+                        return;
+                    }
+                    expiredCache = cached;
                 }
             }
         } catch (e) {}
@@ -865,7 +871,14 @@
             return;
         }
 
-        // 3. Priorität: Eingebaute Fallback-Liste
+        // 3. Priorität: Abgelaufener LocalStorage-Cache (falls cardmarket_prices.js keine Banlist enthält)
+        if (expiredCache) {
+            const updatedStr = expiredCache.updatedAt ? new Date(expiredCache.updatedAt).toLocaleString('de-DE') : '';
+            applyBanlist(expiredCache.cards, `Scryfall (Cache${updatedStr ? ', Stand: ' + updatedStr : ''})`);
+            return;
+        }
+
+        // 4. Priorität: Eingebaute Fallback-Liste
         applyBanlist(DEFAULT_BANNED_COMMANDER_CARDS, 'Integrierte Fallback-Liste');
     }
 
@@ -1154,6 +1167,7 @@
     }
 
     function addCardToMaps(originalName, price) {
+        if (!originalName || typeof price !== 'number' || Number.isNaN(price)) return;
         const key = originalName.toLowerCase();
         if (!cardDatabase.has(key) || price < cardDatabase.get(key)) {
             cardDatabase.set(key, price);
@@ -1379,9 +1393,9 @@
 
             cardIndex++;
 
-            const isBasic = basicLands.has(cleanName);
+            const isBasic = basicLands.has(key);
             const isCustomExcluded = excludeSet.has(key);
-            const isFirstExcluded = (i === 0 && optFirst);
+            const isFirstExcluded = (cardIndex === 1 && optFirst);
 
             let include = true;
             if ((optBasics && isBasic) || isCustomExcluded || isFirstExcluded) {
@@ -1541,8 +1555,10 @@
         document.getElementById('stat-found-count').textContent = `${foundCount} / ${totalCount}`;
         document.getElementById('stat-alert-count').textContent = alertCount;
         
-        const includedCardsFound = currentResults.filter(r => r.include && r.found);
-        const avg = includedCardsFound.length > 0 ? (totalPrice / includedCardsFound.length) : 0;
+        const includedPhysicalCardsFound = currentResults
+            .filter(r => r.include && r.found)
+            .reduce((sum, r) => sum + r.count, 0);
+        const avg = includedPhysicalCardsFound > 0 ? (totalPrice / includedPhysicalCardsFound) : 0;
         document.getElementById('stat-avg-price').textContent = `€${avg.toFixed(2)}`;
 
         const budgetAlert = document.getElementById('budget-alert');
@@ -1641,7 +1657,8 @@
         if (currentResults.length === 0) return;
         let csv = "Status,Anzahl,EingegebenerName,DBName,Stueckpreis,Gesamtpreis\n";
         currentResults.forEach(r => {
-            csv += `"${r.symbol}",${r.count},"${r.rawName.replace(/"/g, '""')}","${r.dbName.replace(/"/g, '""')}",${r.unitPrice.toFixed(2)},${r.rowTotal.toFixed(2)}\n`;
+            const exportedRowTotal = r.include ? r.rowTotal : 0;
+            csv += `"${r.symbol}",${r.count},"${r.rawName.replace(/"/g, '""')}","${r.dbName.replace(/"/g, '""')}",${r.unitPrice.toFixed(2)},${exportedRowTotal.toFixed(2)}\n`;
         });
 
         const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
@@ -1650,6 +1667,7 @@
         a.href = url;
         a.download = 'cardmarket_deck_bewertung.csv';
         a.click();
+        URL.revokeObjectURL(url);
     }
 
     function escapeHtml(str) {
