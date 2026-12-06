@@ -1,22 +1,13 @@
-using CardCrawler.Browser;
-using CardCrawler.Cardmarket.Models;
-using CardCrawler.Core;
-using CardCrawler.Core.Interfaces;
-using CardCrawler.Core.Models;
-using HtmlAgilityPack;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Text.Json;
 using System.Threading.Tasks;
 using System.Web;
 
-namespace CardCrawler.Cardmarket
-{
-    public class CardMarketProvider : BaseCardProvider
-    {
 using CardCrawler.Browser;
 using CardCrawler.Cardmarket.Models;
 using CardCrawler.Core;
@@ -40,35 +31,27 @@ namespace CardCrawler.Cardmarket {
 
         public override string SourceName => "Cardmarket";
 
-        public CardMarketProvider() : base("cardmarket_prices.json")
-        {
+        public CardMarketProvider() : base("cardmarket_prices.json") {
         }
 
-        public override async Task<bool> CheckConnection()
-        {
-            if (await base.CheckConnection())
-            {
+        public override async Task<bool> CheckConnection() {
+            if (await base.CheckConnection()) {
                 return true;
             }
-            try
-            {
+            try {
                 string? html = await Edge.GetPageContent("https://www.cardmarket.com");
                 return !string.IsNullOrWhiteSpace(html);
-            }
-            catch
-            {
+            } catch {
                 return false;
             }
         }
 
-        public override async Task UpdateLocalCardData()
-        {
+        public override async Task UpdateLocalCardData() {
             string dir = Directory.GetCurrentDirectory();
             string productsFile = Path.Combine(dir, "products_singles_1.json");
             string priceFile = Path.Combine(dir, "price_guide_1.json");
 
-            if (!File.Exists(productsFile) || !File.Exists(priceFile))
-            {
+            if (!File.Exists(productsFile) || !File.Exists(priceFile)) {
                 Console.WriteLine($"Could not find products_singles_1.json and price_guide_1.json in {dir}.");
                 return;
             }
@@ -83,8 +66,7 @@ namespace CardCrawler.Cardmarket {
             string pricesJson = await File.ReadAllTextAsync(priceFile);
             CardMarketPriceResponse? priceData = System.Text.Json.JsonSerializer.Deserialize<CardMarketPriceResponse>(pricesJson, jOptions);
 
-            if (productData?.Products == null || priceData?.PriceGuides == null)
-            {
+            if (productData?.Products == null || priceData?.PriceGuides == null) {
                 Console.WriteLine("Failed to parse Cardmarket data.");
                 return;
             }
@@ -94,15 +76,12 @@ namespace CardCrawler.Cardmarket {
 
             HashSet<int> excludedExpansions = [110, 373, 258, 296];
 
-            foreach (var product in productData.Products)
-            {
-                if (product.IdExpansion.HasValue && excludedExpansions.Contains(product.IdExpansion.Value))
-                {
+            foreach (var product in productData.Products) {
+                if (product.IdExpansion.HasValue && excludedExpansions.Contains(product.IdExpansion.Value)) {
                     continue;
                 }
 
-                if (priceLookup.TryGetValue(product.IdProduct, out CardMarketPriceGuide? priceGuide))
-                {
+                if (priceLookup.TryGetValue(product.IdProduct, out CardMarketPriceGuide? priceGuide)) {
                     cards.Add(new CachedCard(product.IdProduct.ToString(), product.Name ?? "Unknown", priceGuide.BestPrice()));
                 }
             }
@@ -114,8 +93,7 @@ namespace CardCrawler.Cardmarket {
                 .Where(c => !string.IsNullOrWhiteSpace(c.Name) && c.Price.HasValue && c.Price.Value > 0)
                 .Select(c => new object[] { c.Name, c.Price!.Value });
             string timestamp = DateTime.Now.ToString("dd.MM.yyyy HH:mm");
-            if (!string.IsNullOrWhiteSpace(productData.CreatedAt) && DateTime.TryParse(productData.CreatedAt, out DateTime parsedDate))
-            {
+            if (!string.IsNullOrWhiteSpace(productData.CreatedAt) && DateTime.TryParse(productData.CreatedAt, out DateTime parsedDate)) {
                 timestamp = parsedDate.ToString("dd.MM.yyyy HH:mm");
             }
 
@@ -136,18 +114,15 @@ namespace CardCrawler.Cardmarket {
             Console.WriteLine($"Merged {cards.Count} cards to {_cacheFile} and compact cardmarket_prices.js (Timestamp: {timestamp})");
         }
 
-        public override async Task<CardData?> GetCardData(string cardName)
-        {
+        public override async Task<CardData?> GetCardData(string cardName) {
             CardData card = new(cardName);
             string urlName = Utilities.UrlEncodeCardName(card.Name);
 
             // Fast local lookup
             string key = cardName.ToLowerInvariant().Trim();
-            if (_pricesByName.TryGetValue(key, out decimal? cachedPrice))
-            {
+            if (_pricesByName.TryGetValue(key, out decimal? cachedPrice)) {
                 Debug.WriteLine($"_pricesByName:{key} > {cachedPrice}");
-                return new CardData(cardName)
-                {
+                return new CardData(cardName) {
                     PriceTrend = cachedPrice,
                     Url = $"{CardUrl}{urlName}"
                 };
@@ -157,20 +132,17 @@ namespace CardCrawler.Cardmarket {
             string url = $"{CardUrl}{urlName}?{string.Join("&", Parameters)}";
             string? html = await Edge.GetPageContent(url);
 
-            if (!string.IsNullOrWhiteSpace(html) && ParseCardPage(html) is CardData foundCard)
-            {
+            if (!string.IsNullOrWhiteSpace(html) && ParseCardPage(html) is CardData foundCard) {
                 foundCard.UrlName = urlName;
                 return foundCard;
             }
 
             Debug.WriteLine($"Search by Name...{card.Name}");
-            if (await SearchByCardNameAsync(cardName) is CardData namedCard)
-            {
+            if (await SearchByCardNameAsync(cardName) is CardData namedCard) {
                 Debug.WriteLine($"Changed to: {namedCard.UrlName}...");
                 url = $"{CardUrl}{namedCard.UrlName}?{string.Join("&", Parameters)}";
                 html = await Edge.GetPageContent(url);
-                if (html != null)
-                {
+                if (html != null) {
                     return ParseCardPage(html);
                 }
             }
@@ -178,14 +150,12 @@ namespace CardCrawler.Cardmarket {
             return null;
         }
 
-        private static async Task<CardData?> SearchByCardNameAsync(string cardName)
-        {
+        private static async Task<CardData?> SearchByCardNameAsync(string cardName) {
             string name = HttpUtility.UrlEncode(cardName);
             string url = $"{SearchUrl}{name}";
             string? html = await Edge.GetPageContent(url);
 
-            if (string.IsNullOrWhiteSpace(html))
-            {
+            if (string.IsNullOrWhiteSpace(html)) {
                 return null;
             }
 
@@ -193,11 +163,9 @@ namespace CardCrawler.Cardmarket {
             htmlDoc.LoadHtml(html);
 
             HtmlNode? resultNode = htmlDoc.DocumentNode.SelectSingleNode("/html/body/main/section/div[2]/div[1]/div[2]/div[1]/div[1]/h2/a");
-            if (resultNode != null)
-            {
-                string? urlName = resultNode.Attributes["href"]?.Value.Split('/').Last();
-                if (string.IsNullOrWhiteSpace(urlName))
-                {
+            if (resultNode != null) {
+                string? urlName = resultNode.Attributes["href"]?.Value?.Split('/').Last();
+                if (string.IsNullOrWhiteSpace(urlName)) {
                     return null;
                 }
                 return new CardData(cardName) { UrlName = urlName };
@@ -206,21 +174,18 @@ namespace CardCrawler.Cardmarket {
             return null;
         }
 
-        private static CardData? ParseCardPage(string html)
-        {
+        private static CardData? ParseCardPage(string html) {
             HtmlDocument doc = new();
             doc.LoadHtml(html);
 
             // Kartentitel
             HtmlNode? titleNode = doc.DocumentNode.SelectSingleNode("/html/body/main/div[2]/div/h1/text()");
-            if (titleNode == null)
-            {
+            if (titleNode == null) {
                 return null;
             }
 
             string title = titleNode.InnerText.Trim();
-            if (title.Contains("404"))
-            {
+            if (title.Contains("404")) {
                 return null;
             }
 
@@ -233,8 +198,7 @@ namespace CardCrawler.Cardmarket {
                 decimal.TryParse(trendNode.InnerText.Replace("€", "").Trim().Replace(",", "."),
                                  NumberStyles.Any,
                                  CultureInfo.InvariantCulture,
-                                 out decimal trend))
-            {
+                                 out decimal trend)) {
                 card.PriceTrend = trend;
             }
 
