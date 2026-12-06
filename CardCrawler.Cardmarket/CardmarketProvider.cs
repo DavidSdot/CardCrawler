@@ -48,41 +48,58 @@ namespace CardCrawler.Cardmarket {
 
         public override async Task UpdateLocalCardData() {
             string dir = Directory.GetCurrentDirectory();
-            string productsFile = Path.Combine(dir, "products_singles_1.json");
-            string priceFile = Path.Combine(dir, "price_guide_1.json");
+            string[] candidateDirs =
+            [
+                dir,
+                Path.Combine(dir, "Data"),
+                AppDomain.CurrentDomain.BaseDirectory
+            ];
 
-            if (!File.Exists(productsFile) || !File.Exists(priceFile)) {
-                Console.WriteLine($"Could not find products_singles_1.json and price_guide_1.json in {dir}.");
+            string? sourceDir = candidateDirs.FirstOrDefault(d =>
+                File.Exists(Path.Combine(d, "products_singles_1.json")) &&
+                File.Exists(Path.Combine(d, "price_guide_1.json")));
+
+            if (sourceDir == null) {
+                Console.WriteLine($"Could not find products_singles_1.json and price_guide_1.json in {dir} or Data/.");
                 return;
             }
 
-            var jOptions = new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true };
+            string productsFile = Path.Combine(sourceDir, "products_singles_1.json");
+            string priceFile = Path.Combine(sourceDir, "price_guide_1.json");
+
+            JsonSerializerOptions jOptions = new() { PropertyNameCaseInsensitive = true };
 
             Console.WriteLine("Reading products...");
             string productsJson = await File.ReadAllTextAsync(productsFile);
-            CardMarketProductResponse? productData = System.Text.Json.JsonSerializer.Deserialize<CardMarketProductResponse>(productsJson, jOptions);
+            CardMarketProductResponse? productData = JsonSerializer.Deserialize<CardMarketProductResponse>(productsJson, jOptions);
 
             Console.WriteLine("Reading prices...");
             string pricesJson = await File.ReadAllTextAsync(priceFile);
-            CardMarketPriceResponse? priceData = System.Text.Json.JsonSerializer.Deserialize<CardMarketPriceResponse>(pricesJson, jOptions);
+            CardMarketPriceResponse? priceData = JsonSerializer.Deserialize<CardMarketPriceResponse>(pricesJson, jOptions);
 
             if (productData?.Products == null || priceData?.PriceGuides == null) {
                 Console.WriteLine("Failed to parse Cardmarket data.");
                 return;
             }
 
-            Dictionary<int, CardMarketPriceGuide> priceLookup = priceData.PriceGuides.ToDictionary(p => p.IdProduct, p => p);
+            Dictionary<int, CardMarketPriceGuide> priceLookup = priceData.PriceGuides
+                .GroupBy(p => p.IdProduct)
+                .ToDictionary(g => g.Key, g => g.First());
             List<CachedCard> cards = [];
 
             HashSet<int> excludedExpansions = [110, 373, 258, 296];
 
-            foreach (var product in productData.Products) {
+            foreach (CardMarketProduct product in productData.Products) {
+                if (string.IsNullOrWhiteSpace(product.Name)) {
+                    continue;
+                }
+
                 if (product.IdExpansion.HasValue && excludedExpansions.Contains(product.IdExpansion.Value)) {
                     continue;
                 }
 
                 if (priceLookup.TryGetValue(product.IdProduct, out CardMarketPriceGuide? priceGuide)) {
-                    cards.Add(new CachedCard(product.IdProduct.ToString(), product.Name ?? "Unknown", priceGuide.BestPrice()));
+                    cards.Add(new CachedCard(product.IdProduct.ToString(), product.Name.Trim(), priceGuide.BestPrice()));
                 }
             }
 
@@ -91,18 +108,22 @@ namespace CardCrawler.Cardmarket {
             string jsFile = Path.Combine(outputDir, "cardmarket_prices.js");
             IEnumerable<object[]> compactList = cards
                 .Where(c => !string.IsNullOrWhiteSpace(c.Name) && c.Price.HasValue && c.Price.Value > 0)
-                .Select(c => new object[] { c.Name, c.Price!.Value });
+                .GroupBy(c => c.Name.Trim().ToLowerInvariant())
+                .Select(g => new object[] { g.First().Name.Trim(), g.Min(c => c.Price!.Value) });
+
             string timestamp = DateTime.Now.ToString("dd.MM.yyyy HH:mm");
-            if (!string.IsNullOrWhiteSpace(productData.CreatedAt) && DateTime.TryParse(productData.CreatedAt, out DateTime parsedDate)) {
-                timestamp = parsedDate.ToString("dd.MM.yyyy HH:mm");
+            if (!string.IsNullOrWhiteSpace(priceData.CreatedAt) && DateTime.TryParse(priceData.CreatedAt, out DateTime parsedPriceDate)) {
+                timestamp = parsedPriceDate.ToString("dd.MM.yyyy HH:mm");
+            } else if (!string.IsNullOrWhiteSpace(productData.CreatedAt) && DateTime.TryParse(productData.CreatedAt, out DateTime parsedProductDate)) {
+                timestamp = parsedProductDate.ToString("dd.MM.yyyy HH:mm");
             }
 
             Console.WriteLine("Fetching current Commander banlist...");
-            List<string> bannedCards = await CommanderBanlistService.FetchBannedCardsAsync(dir);
+            (List<string> bannedCards, DateTime? banlistUpdatedAt) = await CommanderBanlistService.FetchBannedCardsWithTimestampAsync(sourceDir);
             string banlistBlock = "";
             if (bannedCards.Count > 0) {
                 await CommanderBanlistService.SaveBanlistJsonAsync(outputDir, bannedCards);
-                string banlistTimestamp = DateTime.Now.ToString("dd.MM.yyyy HH:mm");
+                string banlistTimestamp = (banlistUpdatedAt ?? DateTime.Now).ToString("dd.MM.yyyy HH:mm");
                 banlistBlock = $"window.COMMANDER_BANLIST_UPDATED_AT=\"{banlistTimestamp}\";\nwindow.COMMANDER_BANLIST={JsonSerializer.Serialize(bannedCards)};\n";
                 Console.WriteLine($"Included {bannedCards.Count} banned Commander cards.");
             } else {
@@ -111,6 +132,14 @@ namespace CardCrawler.Cardmarket {
 
             string jsContent = $"window.CARDMARKET_UPDATED_AT=\"{timestamp}\";\n{banlistBlock}window.CARDMARKET_PRICES=" + JsonSerializer.Serialize(compactList) + ";";
             await File.WriteAllTextAsync(jsFile, jsContent);
+
+            string docsDir = Path.Combine(dir, "docs");
+            if (Directory.Exists(docsDir) && File.Exists(Path.Combine(docsDir, "index.html"))) {
+                string docsJsFile = Path.Combine(docsDir, "cardmarket_prices.js");
+                await File.WriteAllTextAsync(docsJsFile, jsContent);
+                Console.WriteLine($"Updated {docsJsFile}");
+            }
+
             Console.WriteLine($"Merged {cards.Count} cards to {_cacheFile} and compact cardmarket_prices.js (Timestamp: {timestamp})");
         }
 

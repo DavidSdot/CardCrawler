@@ -146,7 +146,7 @@ namespace CardCrawler
                     statusList[i] = new(card.Name) { Count = count };
 
                     sym = include ? "✔" : "~";
-                    decimal rowTotal = card.PriceTrend ?? 0 * count;
+                    decimal rowTotal = (card.PriceTrend ?? 0) * count;
 
                     statusList[i].UnitPrice = card.PriceTrend ?? 0;
                     statusList[i].TotalPrice = rowTotal;

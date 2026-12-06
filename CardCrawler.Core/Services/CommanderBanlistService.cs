@@ -25,17 +25,23 @@ namespace CardCrawler.Core.Services
         /// </summary>
         public static async Task<List<string>> FetchBannedCardsAsync(string? localDirectory = null)
         {
+            (List<string> cards, _) = await FetchBannedCardsWithTimestampAsync(localDirectory);
+            return cards;
+        }
+
+        public static async Task<(List<string> Cards, DateTime? UpdatedAt)> FetchBannedCardsWithTimestampAsync(string? localDirectory = null)
+        {
             List<string> apiResult = await TryFetchFromScryfallApiAsync();
             if (apiResult.Count > 0)
             {
-                return apiResult;
+                return (apiResult, DateTime.Now);
             }
 
             string dir = localDirectory ?? Directory.GetCurrentDirectory();
-            List<string> bulkResult = await TryReadFromScryfallBulkFileAsync(dir);
+            (List<string> bulkResult, DateTime? bulkUpdatedAt) = await TryReadFromScryfallBulkFileAsync(dir);
             if (bulkResult.Count > 0)
             {
-                return bulkResult;
+                return (bulkResult, bulkUpdatedAt);
             }
 
             return await TryReadCachedBanlistAsync(dir);
@@ -109,11 +115,11 @@ namespace CardCrawler.Core.Services
             return [.. banned.OrderBy(n => n, StringComparer.Ordinal)];
         }
 
-        private static async Task<List<string>> TryReadFromScryfallBulkFileAsync(string directory)
+        private static async Task<(List<string> Cards, DateTime? UpdatedAt)> TryReadFromScryfallBulkFileAsync(string directory)
         {
             if (!Directory.Exists(directory))
             {
-                return [];
+                return ([], null);
             }
 
             FileInfo? bulkFile = new DirectoryInfo(directory)
@@ -123,7 +129,7 @@ namespace CardCrawler.Core.Services
 
             if (bulkFile == null)
             {
-                return [];
+                return ([], null);
             }
 
             HashSet<string> banned = new(StringComparer.OrdinalIgnoreCase);
@@ -156,13 +162,13 @@ namespace CardCrawler.Core.Services
             catch (Exception ex)
             {
                 Console.WriteLine($"Warning: Error reading Scryfall bulk file for banlist: {ex.Message}");
-                return [];
+                return ([], null);
             }
 
-            return [.. banned.OrderBy(n => n, StringComparer.Ordinal)];
+            return ([.. banned.OrderBy(n => n, StringComparer.Ordinal)], bulkFile.LastWriteTime);
         }
 
-        private static async Task<List<string>> TryReadCachedBanlistAsync(string directory)
+        private static async Task<(List<string> Cards, DateTime? UpdatedAt)> TryReadCachedBanlistAsync(string directory)
         {
             string[] candidatePaths =
             [
@@ -183,11 +189,12 @@ namespace CardCrawler.Core.Services
                     List<string>? cached = JsonSerializer.Deserialize<List<string>>(json);
                     if (cached != null && cached.Count > 0)
                     {
-                        return [.. cached
+                        List<string> normalized = [.. cached
                             .Where(n => !string.IsNullOrWhiteSpace(n))
                             .Select(n => n.Trim().ToLowerInvariant())
                             .Distinct(StringComparer.Ordinal)
                             .OrderBy(n => n, StringComparer.Ordinal)];
+                        return (normalized, File.GetLastWriteTime(path));
                     }
                 }
                 catch (Exception ex)
@@ -196,7 +203,7 @@ namespace CardCrawler.Core.Services
                 }
             }
 
-            return [];
+            return ([], null);
         }
     }
 }

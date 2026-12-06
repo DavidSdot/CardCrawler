@@ -1,7 +1,7 @@
 ﻿
 Microsoft Visual Studio Solution File, Format Version 12.00
 # Visual Studio Version 18
-VisualStudioVersion = 18.3.11426.168 d18.3
+VisualStudioVersion = 18.3.11426.168
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CardCrawler", "CardCrawler\CardCrawler.csproj", "{1A461D11-BFAE-4B0E-8C7D-D7C81E88729E}"
 EndProject
@@ -12,6 +12,12 @@ EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CardCrawler.Scryfall", "CardCrawler.Scryfall\CardCrawler.Scryfall.csproj", "{F7B4F8FA-5A14-4A3A-87EB-CB65C2FA39E2}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CardCrawler.Core", "CardCrawler.Core\CardCrawler.Core.csproj", "{90C444C9-4E05-427F-8C82-BFFAD4D582C4}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Solution Items", "Solution Items", "{6297BA8A-DEB3-42B7-B11F-5446E9222B75}"
+	ProjectSection(SolutionItems) = preProject
+		docs\cardmarket_prices.js = docs\cardmarket_prices.js
+		docs\index.html = docs\index.html
+	EndProjectSection
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
