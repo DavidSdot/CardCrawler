@@ -20,6 +20,7 @@ namespace CardCrawler.Cardmarket.Models
 
     public class CardMarketPriceResponse
     {
+        public string? CreatedAt { get; set; }
         public List<CardMarketPriceGuide>? PriceGuides { get; set; }
     }
 
